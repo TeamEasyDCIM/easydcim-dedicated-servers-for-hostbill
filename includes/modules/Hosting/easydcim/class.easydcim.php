@@ -12,7 +12,7 @@ use Illuminate\Database\Capsule\Manager as DB;
 
 class easydcim extends HostingModule implements Observer
 {
-    protected $version = '2.0.0';
+    protected $version = '2.0.1';
 
     protected $commands = ['updateOrderInformation'=>'Update Order Information'];
 

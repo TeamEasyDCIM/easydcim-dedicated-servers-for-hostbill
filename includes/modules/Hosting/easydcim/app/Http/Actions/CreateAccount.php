@@ -2,6 +2,7 @@
 
 namespace ModulesGarden\Servers\EasyDCIMv2\App\Http\Actions;
 
+use Illuminate\Database\Capsule\Manager as DB;
 use ModulesGarden\Servers\EasyDCIMv2\App\Api\ApiClientFactory;
 use ModulesGarden\Servers\EasyDCIMv2\App\Api\EasyDCIMConfigFactory;
 use ModulesGarden\Servers\EasyDCIMv2\App\Helpers\EasyDCIMUserBinding;
@@ -33,6 +34,12 @@ class CreateAccount
     /**
      * How extra IP addresses are allocated, and the product option that picks.
      */
+    /**
+     * Configurable option types whose account value is the picked item's ID,
+     * not text (see HostingModule::__resource__ in HostBill core).
+     */
+    private const SELECTION_OPTION_TYPES = ['select', 'radio', 'searchselect', 'selectref'];
+
     private const ALLOCATION_MODE_OPTION = 'AdditionalIPAllocationMode';
     private const ALLOCATION_INDIVIDUAL = 'individual';
     private const ALLOCATION_SUBNET_MASK = 'subnet_mask';
@@ -246,7 +253,7 @@ class CreateAccount
 
         foreach ($this->getCustomInformation() as $key => $value)
         {
-            $service[$key] = $value['value'];
+            $service[$key] = $this->getOptionDisplayValue($value);
         }
 
         $sshKeys = $this->getOrderSshKeys($api);
@@ -564,6 +571,62 @@ class CreateAccount
         }
 
         return $options;
+    }
+
+    /**
+     * Text of a configurable option as the client sees it.
+     *
+     * For a select-type field HostBill keeps the picked item's ID in `value`
+     * (hb_config_items.id) and its label in `value_name`. Passing `value` on
+     * made EasyDCIM show e.g. "CPU: 3721" instead of the chosen CPU.
+     *
+     * @param mixed $option account_config entry
+     * @return mixed
+     */
+    private function getOptionDisplayValue($option)
+    {
+        if (!is_array($option))
+        {
+            return $option;
+        }
+
+        $value = isset($option['value']) ? $option['value'] : null;
+
+        if (!in_array($option['type'] ?? '', self::SELECTION_OPTION_TYPES, true))
+        {
+            return $value;
+        }
+
+        if (isset($option['value_name']) && $option['value_name'] !== '')
+        {
+            return $option['value_name'];
+        }
+
+        $itemId = !empty($option['config_id']) ? $option['config_id'] : $value;
+
+        if (isset($option['items'][$itemId]['name']) && $option['items'][$itemId]['name'] !== '')
+        {
+            return $option['items'][$itemId]['name'];
+        }
+
+        if (is_numeric($itemId))
+        {
+            $query = DB::table('hb_config_items')->where('id', '=', (int) $itemId);
+
+            if (!empty($option['config_cat']))
+            {
+                $query->where('category_id', '=', (int) $option['config_cat']);
+            }
+
+            $item = $query->first();
+
+            if (!empty($item) && isset($item->name) && $item->name !== '')
+            {
+                return $item->name;
+            }
+        }
+
+        return $value;
     }
 
     /**
